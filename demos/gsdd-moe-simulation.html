@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GSDD-MoE interactive simulation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --navy:#1F3864; --ink:#22262E; --mut:#5A6170; --rule:#D9DEE7; --bg:#F5F7FA; --red:#C0392B; --green:#2E7D32; --orange:#E07A1F; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color:var(--ink); background:#fff; }
+  header { padding:18px 28px 6px; }
+  h1 { margin:0; font-size:28px; color:var(--navy); }
+  .sub { color:var(--mut); font-size:15px; margin-top:4px; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 28px 14px; border-bottom:1px solid var(--rule); }
+  button { font:inherit; font-size:14px; padding:8px 14px; border-radius:8px; border:1px solid #C9CED8; background:#fff; color:var(--ink); cursor:pointer; }
+  button:hover { background:var(--bg); }
+  button.primary { background:var(--navy); color:#fff; border-color:var(--navy); }
+  button.reg { font-weight:600; }
+  .sep { width:1px; height:28px; background:var(--rule); margin:0 6px; }
+  .lbl { font-size:13px; color:var(--mut); }
+  main { display:grid; grid-template-columns: 1fr 1.25fr 1fr; gap:18px; padding:16px 28px; }
+  .panel { border:1px solid var(--rule); border-radius:12px; padding:12px 14px; }
+  .ph { display:flex; align-items:center; gap:8px; font-weight:700; color:var(--navy); font-size:17px; margin-bottom:6px; }
+  .num { background:var(--orange); color:#fff; border-radius:6px; width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; font-size:14px; }
+  .note { font-size:13px; color:var(--mut); }
+  .status { font-size:15px; margin-top:8px; min-height:44px; }
+  .alarm { display:inline-block; background:var(--red); color:#fff; font-weight:700; padding:4px 10px; border-radius:6px; }
+  .experts { display:flex; flex-wrap:wrap; gap:10px; margin-top:6px; }
+  .card { width:92px; border:2px solid #ccc; border-radius:10px; padding:6px; text-align:center; background:#fff; }
+  .card.active { background:#FFF6EC; border-width:4px; padding:4px; }
+  .card b { font-size:18px; }
+  .card small { display:block; color:var(--mut); font-size:11px; }
+  .log { font-size:13px; max-height:150px; overflow-y:auto; margin-top:8px; border-top:1px solid var(--rule); padding-top:6px; }
+  .log div { padding:2px 0; }
+  .bottom { padding:0 28px 22px; }
+  .wbar { display:flex; height:30px; border-radius:6px; overflow:hidden; margin-top:6px; }
+  .wbar div { display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:14px; transition: width .3s; }
+  .legend span { margin-right:14px; font-size:13px; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:2px; vertical-align:-1px; margin-right:4px; }
+  .kpi { display:flex; gap:26px; margin-top:8px; font-size:15px; }
+  .kpi b { font-size:22px; color:var(--navy); }
+</style>
+</head>
+<body>
+<header>
+  <h1>GSDD-MoE: interactive simulation</h1>
+  <div class="sub">A toy 2-D stream. Pick the regime that generates the next windows and watch GSDD detect the drift and the gate reuse or create experts. (Illustrative: real streams have many more features.)</div>
+</header>
+
+<div class="controls">
+  <button class="primary" id="play">▶ Play</button>
+  <button id="step">Next window</button>
+  <span class="lbl">Speed</span><input type="range" id="speed" min="1" max="8" value="3">
+  <div class="sep"></div>
+  <span class="lbl">Generate next windows from:</span>
+  <button class="reg" data-r="A">Regime A</button>
+  <button class="reg" data-r="B">Regime B <small>(rotation)</small></button>
+  <button class="reg" data-r="C">Regime C <small>(mean shift)</small></button>
+  <button class="reg" data-r="D">Regime D <small>(new)</small></button>
+  <div class="sep"></div>
+  <button id="reset">Reset</button>
+</div>
+
+<main>
+  <section class="panel">
+    <div class="ph"><span class="num">1</span>Window representation</div>
+    <svg id="scatter" viewBox="0 0 360 330" width="100%" style="overflow:hidden"></svg>
+    <div class="note">Gray: previous window W<sub>t−1</sub>. Color: current window W<sub>t</sub>, animated from the previous orientation and mean. Black line: principal subspace. Red arc: rotation θ. Dashed arrow: shift of the mean.</div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><span class="num">2</span>GSDD drift detection</div>
+    <svg id="chartG" viewBox="0 0 480 150" width="100%"></svg>
+    <svg id="chartM" viewBox="0 0 480 150" width="100%"></svg>
+    <div class="status" id="status"></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><span class="num">3</span>Expert pool (geometric gate)</div>
+    <div class="note">Each card shows the prototype subspace and mean of an expert.</div>
+    <div class="experts" id="experts"></div>
+    <div class="log" id="log"></div>
+  </section>
+</main>
+
+<div class="bottom" style="padding-bottom:16px">
+  <div class="panel">
+    <div class="ph"><span class="num">2b</span>GSDD detector on the Grassmann manifold</div>
+    <div class="controls" style="border:none;padding:4px 0 8px">
+      <button class="primary" id="gRot">▶ Orientation drift (rotate)</button>
+      <button class="primary" id="gShift" style="background:#2E9E6B;border-color:#2E9E6B">▶ Location drift (shift)</button>
+      <button id="gReset">Reset</button>
+      <div class="sep"></div>
+      <span class="lbl">Rotation θ₂</span><input type="range" id="gAng" min="0" max="70" value="0" step="0.5"><span id="gAngV" class="lbl" style="min-width:40px">0°</span>
+      <span class="lbl">Mean shift</span><input type="range" id="gSh" min="0" max="1.2" value="0" step="0.01"><span id="gShV" class="lbl" style="min-width:40px">0.00</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:18px;align-items:center">
+      <svg id="g3d" viewBox="0 0 640 360" width="100%"></svg>
+      <div>
+        <svg id="gChG" viewBox="0 0 460 150" width="100%"></svg>
+        <svg id="gChM" viewBox="0 0 460 150" width="100%"></svg>
+        <div id="g3dread" style="font-size:19px;margin-top:6px;line-height:1.6"></div>
+      </div>
+    </div>
+    <div class="legend" style="margin-top:4px"><span><i class="sw" style="background:#9AA3B2"></i>window W<sub>t−1</sub> (reference)</span><span><i class="sw" style="background:#E07A1F"></i>window W<sub>t</sub> (current)</span><span><i class="sw" style="background:#22262E"></i>shared direction (θ<sub>1</sub> = 0°)</span><span><i class="sw" style="background:#C0392B"></i>robust threshold / alarm</span></div>
+  </div>
+</div>
+
+<div class="bottom">
+  <div class="panel">
+    <div class="ph"><span class="num">4</span>Prediction: &nbsp;<span style="font-weight:400;color:var(--ink)">P(y|x) = w<sub>e</sub>·P<sub>e</sub>(y|x) + (1 − w<sub>e</sub>)·P<sub>shared</sub>(y|x)</span></div>
+    <div class="wbar"><div id="wA" style="width:30%">active</div><div id="wS" style="width:70%;background:#B8C0CC">shared</div></div>
+    <svg id="timeline" viewBox="0 0 1200 46" width="100%" style="margin-top:12px"></svg>
+    <div class="legend" id="legend"></div>
+    <div class="kpi">
+      <div>Windows <b id="kW">0</b></div>
+      <div>Drifts detected <b id="kD">0</b></div>
+      <div>Experts in pool <b id="kE">0</b></div>
+      <div>Experts reused <b id="kR">0</b></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const REG = {
+  A: { ang: 20,  mean: [0, 0],     col: "#378ADD", desc: "baseline" },
+  B: { ang: 80,  mean: [0, 0],     col: "#E07A1F", desc: "same mean, rotated structure" },
+  C: { ang: 20,  mean: [2.0, 1.2], col: "#2E9E6B", desc: "same structure, shifted mean" },
+  D: { ang: 135, mean: [-1.6, 1.5],col: "#8E44AD", desc: "unseen regime" },
+};
+const M = 120, CAL = 5, ETA = 3, HIST = 20, DELTA_ANG = 15, DELTA_MU = 0.7;
+let S;
+function reset() {
+  S = { t: 0, regime: "A", prev: null, cur: null, dG: [], dM: [], tauG: [], tauM: [], alarms: [], hG: [], hM: [],
+        experts: [], active: -1, train: {}, regs: [], reused: 0, lastEvent: null, log: [] };
+  render();
+}
+let seed = 1;
+function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+function gauss() { let u = 0, v = 0; while (!u) u = rnd(); v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+function makeWindow(r) {
+  const g = REG[r], a = (g.ang + gauss() * 2) * Math.PI / 180, pts = [];
+  for (let i = 0; i < M; i++) {
+    const x = gauss() * 1.2, y = gauss() * 0.28;
+    pts.push([x * Math.cos(a) - y * Math.sin(a) + g.mean[0] + gauss() * 0.05, x * Math.sin(a) + y * Math.cos(a) + g.mean[1] + gauss() * 0.05]);
+  }
+  return summarize(pts);
+}
+function summarize(pts) {           // PCA on 2-D window: mean + principal direction
+  const n = pts.length; let mx = 0, my = 0; pts.forEach(p => { mx += p[0]; my += p[1]; }); mx /= n; my /= n;
+  let sxx = 0, syy = 0, sxy = 0; pts.forEach(p => { const dx = p[0] - mx, dy = p[1] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; });
+  const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy) * 180 / Math.PI;   // principal axis angle
+  return { pts, mean: [mx, my], ang: (ang + 180) % 180 };
+}
+const angDist = (a, b) => { const d = Math.abs(a - b) % 180; return Math.min(d, 180 - d); };   // principal angle between 1-D subspaces
+const euc = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1]);
+const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function robustTau(h, floor) {
+  if (h.length < 3) return Infinity;
+  const md = median(h), mad = median(h.map(v => Math.abs(v - md)));
+  return Math.max(md + ETA * 1.4826 * mad, floor);
+}
+
+function step() {
+  const w = makeWindow(S.regime);
+  S.prev = S.cur; S.cur = w; S.regs.push(S.regime);
+  let ev = null;
+  if (!S.prev) {
+    S.experts.push({ name: "e1", ang: w.ang, mean: w.mean, col: REG[S.regime].col }); S.active = 0; S.train[0] = 0;
+    S.dG.push(0); S.dM.push(0); S.tauG.push(null); S.tauM.push(null);
+    S.log.unshift(`W1: first window → create e1`);
+  } else {
+    const dg = angDist(w.ang, S.prev.ang), dm = euc(w.mean, S.prev.mean);
+    const tg = robustTau(S.hG.slice(-HIST), 6), tm = robustTau(S.hM.slice(-HIST), 0.35);
+    S.dG.push(dg); S.dM.push(dm); S.tauG.push(isFinite(tg) ? tg : null); S.tauM.push(isFinite(tm) ? tm : null);
+    const calib = S.t < CAL;
+    const drift = !calib && (dg > tg || dm > tm);
+    if (drift) {
+      S.alarms.push(S.t);
+      const dists = S.experts.map(e => ({ a: angDist(w.ang, e.ang), m: euc(w.mean, e.mean) }));
+      let best = -1, bestScore = Infinity;
+      dists.forEach((d, k) => { const sc = d.a / DELTA_ANG + d.m / DELTA_MU; if (d.a < DELTA_ANG && d.m < DELTA_MU && sc < bestScore) { best = k; bestScore = sc; } });
+      const why = (dg > tg ? "orientation" : "") + (dg > tg && dm > tm ? " + " : "") + (dm > tm ? "location" : "");
+      if (best >= 0) {
+        S.active = best; S.reused++;
+        ev = { kind: "reuse", k: best, dists, why };
+        S.log.unshift(`W${S.t + 1}: drift (${why}) → recurring regime → reuse ${S.experts[best].name}`);
+      } else {
+        S.experts.push({ name: "e" + (S.experts.length + 1), ang: w.ang, mean: w.mean, col: REG[S.regime].col });
+        S.active = S.experts.length - 1; S.train[S.active] = 0;
+        ev = { kind: "create", k: S.active, dists, why };
+        S.log.unshift(`W${S.t + 1}: drift (${why}) → unseen regime → create ${S.experts[S.active].name}`);
+      }
+    } else {
+      S.hG.push(dg); S.hM.push(dm);
+    }
+  }
+  S.train[S.active] = (S.train[S.active] || 0) + 1;
+  S.lastEvent = ev; S.t++;
+  onNewWindow();
+  render();
+}
+
+// ---------------- rendering ----------------
+const NS = "http://www.w3.org/2000/svg";
+function el(svg, tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; }
+
+function drawScatter(e = 1) {
+  const svg = document.getElementById("scatter"); svg.innerHTML = "";
+  const X = x => 165 + x * 44, Y = y => 185 - y * 44;
+  el(svg, "rect", { x: 1, y: 1, width: 358, height: 328, fill: "#fff", stroke: "#E3E7EE", rx: 8 });
+  el(svg, "line", { x1: 0, y1: Y(0), x2: 360, y2: Y(0), stroke: "#EEF0F4" }); el(svg, "line", { x1: X(0), y1: 0, x2: X(0), y2: 330, stroke: "#EEF0F4" });
+  if (!S.cur) return;
+  const L = 2.6, line = (m, ang, col, w, dash) => { const a = ang * Math.PI / 180;
+    el(svg, "line", { x1: X(m[0] - L * Math.cos(a)), y1: Y(m[1] - L * Math.sin(a)), x2: X(m[0] + L * Math.cos(a)), y2: Y(m[1] + L * Math.sin(a)), stroke: col, "stroke-width": w, "stroke-dasharray": dash || "" }); };
+  // previous window (gray)
+  const P = S.prev;
+  if (P) { P.pts.forEach(p => el(svg, "circle", { cx: X(p[0]), cy: Y(p[1]), r: 2.2, fill: "#9AA3B2", "fill-opacity": 0.35 })); line(P.mean, P.ang, "#7D8696", 2, "6 4"); }
+  // current window, animated from the previous orientation/mean to its own
+  const C = S.cur, col = REG[S.regs[S.regs.length - 1]].col;
+  let dAng = 0, m0 = C.mean;
+  if (P) { dAng = ((C.ang - P.ang + 270) % 180) - 90; m0 = P.mean; }
+  const angNow = (P ? P.ang : C.ang) + dAng * e, mNow = [m0[0] + (C.mean[0] - m0[0]) * e, m0[1] + (C.mean[1] - m0[1]) * e];
+  const rot = (angNow - C.ang) * Math.PI / 180, cs = Math.cos(rot), sn = Math.sin(rot);
+  C.pts.forEach(p => { const dx = p[0] - C.mean[0], dy = p[1] - C.mean[1];
+    el(svg, "circle", { cx: X(mNow[0] + dx * cs - dy * sn), cy: Y(mNow[1] + dx * sn + dy * cs), r: 2.8, fill: col, "fill-opacity": 0.8 }); });
+  line(mNow, angNow, "#22262E", 2.6);
+  if (P) {
+    const th = Math.abs(dAng * e);
+    if (th > 3) {   // arc between previous and current principal directions
+      let d = ""; for (let i = 0; i <= 20; i++) { const a = (P.ang + dAng * e * i / 20) * Math.PI / 180; d += (i ? " L" : "M") + X(mNow[0] + 1.3 * Math.cos(a)) + " " + Y(mNow[1] + 1.3 * Math.sin(a)); }
+      el(svg, "path", { d, fill: "none", stroke: "#C0392B", "stroke-width": 2.2 });
+      const am = (P.ang + dAng * e / 2) * Math.PI / 180;
+      el(svg, "text", { x: Math.min(320, Math.max(40, X(mNow[0] + 1.75 * Math.cos(am)))), y: Math.min(320, Math.max(48, Y(mNow[1] + 1.75 * Math.sin(am)))), "font-size": 15, fill: "#C0392B", "font-weight": 700, "text-anchor": "middle" }, `θ = ${th.toFixed(0)}°`);
+      const ap = P.ang * Math.PI / 180; // dashed copy of previous direction through the current mean
+      el(svg, "line", { x1: X(mNow[0] - L * Math.cos(ap)), y1: Y(mNow[1] - L * Math.sin(ap)), x2: X(mNow[0] + L * Math.cos(ap)), y2: Y(mNow[1] + L * Math.sin(ap)), stroke: "#7D8696", "stroke-width": 1.4, "stroke-dasharray": "3 4" });
+    }
+    if (Math.hypot(mNow[0] - P.mean[0], mNow[1] - P.mean[1]) > 0.6) {
+      el(svg, "line", { x1: X(P.mean[0]), y1: Y(P.mean[1]), x2: X(mNow[0]), y2: Y(mNow[1]), stroke: "#1F3864", "stroke-width": 2.4, "stroke-dasharray": "6 4" });
+      el(svg, "text", { x: X((P.mean[0] + mNow[0]) / 2) + 8, y: Y((P.mean[1] + mNow[1]) / 2) + 16, "font-size": 14, fill: "#1F3864", "font-weight": 700 }, "d_μ");
+    }
+    el(svg, "circle", { cx: X(P.mean[0]), cy: Y(P.mean[1]), r: 6, fill: "#fff", stroke: "#7D8696", "stroke-width": 2 });
+  }
+  el(svg, "circle", { cx: X(mNow[0]), cy: Y(mNow[1]), r: 6.5, fill: "#fff", stroke: "#22262E", "stroke-width": 2.2 });
+  el(svg, "rect", { x: 6, y: 6, width: 330, height: 24, fill: "#fff", "fill-opacity": 0.9, rx: 4 });
+  el(svg, "text", { x: 12, y: 23, "font-size": 14, fill: "#22262E" }, `W${S.t - 1} (gray) → W${S.t} (color, regime ${S.regs[S.regs.length - 1]})`);
+}
+
+function drawChart(id, vals, taus, label, unit, ymax) {
+  const svg = document.getElementById(id); svg.innerHTML = "";
+  const N = Math.max(30, vals.length), X = i => 46 + i * (420 / (N - 1)), Y = v => 120 - Math.min(v, ymax) / ymax * 100;
+  el(svg, "line", { x1: 46, y1: 120, x2: 470, y2: 120, stroke: "#8E95A1" }); el(svg, "line", { x1: 46, y1: 18, x2: 46, y2: 120, stroke: "#8E95A1" });
+  el(svg, "text", { x: 50, y: 14, "font-size": 13, "font-weight": 700, fill: "#1F3864" }, label);
+  el(svg, "text", { x: 40, y: 124, "font-size": 10, fill: "#5A6170", "text-anchor": "end" }, "0");
+  el(svg, "text", { x: 40, y: 24, "font-size": 10, fill: "#5A6170", "text-anchor": "end" }, ymax + unit);
+  let dT = ""; taus.forEach((t, i) => { if (t != null) dT += (dT ? " L" : "M") + X(i) + " " + Y(t); });
+  if (dT) el(svg, "path", { d: dT, fill: "none", stroke: "#C0392B", "stroke-width": 1.6, "stroke-dasharray": "5 4" });
+  let d = ""; vals.forEach((v, i) => d += (i ? " L" : "M") + X(i) + " " + Y(v));
+  if (d) el(svg, "path", { d, fill: "none", stroke: "#1F3864", "stroke-width": 2 });
+  S.alarms.forEach(a => { if (vals[a] > (taus[a] ?? Infinity)) el(svg, "circle", { cx: X(a), cy: Y(vals[a]), r: 5, fill: "#C0392B" }); });
+  if (CAL < N) { el(svg, "rect", { x: 46, y: 18, width: X(CAL) - 46, height: 102, fill: "#EEF0F4", "fill-opacity": 0.6 }); el(svg, "text", { x: 50, y: 138, "font-size": 10, fill: "#5A6170" }, "calibration"); }
+  el(svg, "text", { x: 470, y: 138, "font-size": 10, fill: "#C0392B", "text-anchor": "end" }, "- - robust threshold (median + η·1.4826·MAD)");
+}
+
+function render() {
+  drawScatter(scAnimating ? 0 : 1); readout3d();
+  drawChart("chartG", S.dG, S.tauG, "Orientation  d_G (principal angle)", "°", 90);
+  drawChart("chartM", S.dM, S.tauM, "Location  d_μ (Euclidean distance between means)", "", 3);
+  const st = document.getElementById("status");
+  if (!S.cur) st.innerHTML = `<span class="note">Press <b>Play</b> or <b>Next window</b>. Then switch the regime with the buttons.</span>`;
+  else if (S.lastEvent) {
+    const e = S.lastEvent, dl = e.dists.map((d, k) => `${S.experts[k] ? S.experts[k].name : ""}: ${d.a.toFixed(0)}°, ${d.m.toFixed(2)}`).join(" &nbsp;·&nbsp; ");
+    st.innerHTML = `<span class="alarm">DRIFT DETECTED</span> &nbsp;by ${e.why}<br><span class="note">gate distances (angle, mean) → ${dl}</span><br>` +
+      (e.kind === "reuse" ? `<b style="color:var(--green)">Recurring regime → reuse ${S.experts[e.k].name}</b>` : `<b style="color:var(--red)">Unseen regime → create ${S.experts[e.k].name}</b>`);
+  } else st.innerHTML = S.t <= CAL ? `<span class="note">Calibrating the robust thresholds…</span>` : `<span class="note">No drift: d_G ≤ τ_G and d_μ ≤ τ_μ → keep ${S.experts[S.active].name}</span>`;
+
+  const box = document.getElementById("experts"); box.innerHTML = "";
+  S.experts.forEach((e, k) => {
+    const c = document.createElement("div"); c.className = "card" + (k === S.active ? " active" : ""); c.style.borderColor = e.col;
+    const a = e.ang * Math.PI / 180, cx = 40 + e.mean[0] * 6, cy = 26 - e.mean[1] * 6;
+    c.innerHTML = `<b>${e.name}</b><svg viewBox="0 0 80 52" width="80" height="52"><line x1="${cx - 26 * Math.cos(a)}" y1="${cy + 26 * Math.sin(a)}" x2="${cx + 26 * Math.cos(a)}" y2="${cy - 26 * Math.sin(a)}" stroke="${e.col}" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="4" fill="#fff" stroke="${e.col}" stroke-width="2"/></svg><small>${S.train[k] || 0} windows</small>`;
+    box.appendChild(c);
+  });
+  document.getElementById("log").innerHTML = S.log.map(s => `<div>${s}</div>`).join("");
+
+  // adaptive weight (illustrative): grows with the amount of data seen by the active expert
+  const n = S.active >= 0 ? (S.train[S.active] || 0) : 0, we = S.active >= 0 ? 0.2 + 0.72 * (1 - Math.exp(-n / 4)) : 0.3;
+  const wA = document.getElementById("wA"), wS = document.getElementById("wS");
+  wA.style.width = (we * 100) + "%"; wS.style.width = ((1 - we) * 100) + "%";
+  wA.style.background = S.active >= 0 ? S.experts[S.active].col : "#1F3864";
+  wA.textContent = S.active >= 0 ? `${S.experts[S.active].name}  w_e = ${we.toFixed(2)}` : "active"; wS.textContent = "shared expert";
+
+  const tl = document.getElementById("timeline"); tl.innerHTML = "";
+  const N = Math.max(40, S.regs.length), bw = 1200 / N;
+  S.regs.forEach((r, i) => el(tl, "rect", { x: i * bw + 1, y: 6, width: bw - 2, height: 26, fill: REG[r].col, rx: 2 }));
+  S.alarms.forEach(a => el(tl, "line", { x1: a * bw, y1: 2, x2: a * bw, y2: 36, stroke: "#C0392B", "stroke-width": 3 }));
+  document.getElementById("legend").innerHTML = "Stream (true regime of each window, unknown to the model) &nbsp; " +
+    Object.entries(REG).map(([k, v]) => `<span><i class="sw" style="background:${v.col}"></i>${k}: ${v.desc}</span>`).join("") + `<span><i class="sw" style="background:#C0392B"></i>detected drift</span>`;
+  document.getElementById("kW").textContent = S.t; document.getElementById("kD").textContent = S.alarms.length;
+  document.getElementById("kE").textContent = S.experts.length; document.getElementById("kR").textContent = S.reused;
+  document.querySelectorAll("button.reg").forEach(b => { b.style.borderColor = b.dataset.r === S.regime ? REG[b.dataset.r].col : "#C9CED8"; b.style.borderWidth = b.dataset.r === S.regime ? "3px" : "1px"; });
+}
+
+
+// ---------------- 2b: GSDD detector (independent demo) ----------------
+const V1 = [1, 0, 0], V2 = norm3([0, 1, 0.25]), NR = norm3(cross(V1, V2)), SH = norm3([0.35, 0.25, 0.9]);
+function norm3(a) { const l = Math.hypot(...a); return a.map(v => v / l); }
+function cross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+const add3 = (a, b, k = 1) => a.map((v, i) => v + k * b[i]), sc3 = (a, k) => a.map(v => v * k);
+const w2of = phi => { const r = phi * Math.PI / 180; return add3(sc3(V2, Math.cos(r)), NR, Math.sin(r)); };
+const TG = 14, TM = 0.30;
+const coefA = [], coefB = []; for (let i = 0; i < 60; i++) { coefA.push([(rnd() - .5) * 2.8, (rnd() - .5) * 1.6, (rnd() - .5) * 0.08]); coefB.push([(rnd() - .5) * 2.8, (rnd() - .5) * 1.6, (rnd() - .5) * 0.08]); }
+const G = { ang: 0, sh: 0, hist: [], mode: null, t0: 0, lastPush: 0, alarmAt: null };
+function gReset() { G.ang = 0; G.sh = 0; G.hist = []; G.mode = null; G.alarmAt = null; syncSliders(); }
+function syncSliders() { document.getElementById("gAng").value = G.ang; document.getElementById("gSh").value = G.sh;
+  document.getElementById("gAngV").textContent = G.ang.toFixed(0) + "°"; document.getElementById("gShV").textContent = G.sh.toFixed(2); }
+function gStart(mode) { gReset(); G.mode = mode; G.t0 = performance.now(); }
+const sm = x => x * x * (3 - 2 * x);
+let az = -1.0;
+function proj(p) { const el = 0.40, x = p[0] * Math.cos(az) - p[1] * Math.sin(az), y = p[0] * Math.sin(az) + p[1] * Math.cos(az);
+  return [320 + 100 * x, 200 - 100 * (p[2] * Math.cos(el) + y * Math.sin(el))]; }
+function noiseAt(t) { return Math.abs(1.2 * Math.sin(t * 5.1) + 0.8 * Math.sin(t * 8.3)); }
+function frame3d(now) {
+  az = -1.0 + 0.3 * Math.sin(now / 4000);
+  if (G.mode) {   // scripted demo: 1.5 s calm, 3 s drift, then hold
+    const t = (now - G.t0) / 1000, k = t < 1.5 ? 0 : t < 4.5 ? sm((t - 1.5) / 3) : 1;
+    if (G.mode === "rot") { G.ang = 55 * k + noiseAt(t) * (1 - 0.5 * k); G.sh = 0.03 + 0.02 * Math.abs(Math.sin(t * 6)); }
+    else { G.sh = 1.0 * k + 0.03 + 0.02 * Math.abs(Math.sin(t * 6)); G.ang = noiseAt(t); }
+    if (t > 7.5) G.mode = null;
+    syncSliders();
+  }
+  if (now - G.lastPush > 90) { G.hist.push({ a: G.ang, s: G.sh }); if (G.hist.length > 90) G.hist.shift(); G.lastPush = now;
+    if (G.alarmAt == null && (G.ang > TG || G.sh > TM)) G.alarmAt = G.hist.length - 1; }
+  const svg = document.getElementById("g3d"); svg.innerHTML = "";
+  [[1.9,0,0],[0,1.9,0],[0,0,1.5]].forEach(a => { const o = proj(sc3(a, -1)), e = proj(a); el(svg, "line", { x1: o[0], y1: o[1], x2: e[0], y2: e[1], stroke: "#D5DAE3", "stroke-dasharray": "4 4" }); });
+  const plane = (off, w, n, cf, fill, stroke, dash) => {
+    const c = [add3(add3(off, V1, 1.7), w, 1.0), add3(add3(off, V1, 1.7), w, -1.0), add3(add3(off, V1, -1.7), w, -1.0), add3(add3(off, V1, -1.7), w, 1.0)].map(proj);
+    el(svg, "polygon", { points: c.map(q => q.join(",")).join(" "), fill, "fill-opacity": 0.17, stroke, "stroke-width": 1.4, "stroke-dasharray": dash || "" });
+    cf.forEach(f => { const q = proj(add3(add3(add3(off, V1, f[0]), w, f[1] * 0.6), n, f[2])); el(svg, "circle", { cx: q[0], cy: q[1], r: 2.6, fill: stroke, "fill-opacity": 0.85 }); });
+  };
+  const off = sc3(SH, G.sh), w = w2of(G.ang), n = norm3(cross(V1, w));
+  plane([0, 0, 0], V2, NR, coefA, "#9AA3B2", "#7D8696", "5 4");
+  plane(off, w, n, coefB, "#E07A1F", "#E07A1F");
+  const a1 = proj(sc3(V1, -2.0)), b1 = proj(sc3(V1, 2.0));
+  el(svg, "line", { x1: a1[0], y1: a1[1], x2: b1[0], y2: b1[1], stroke: "#22262E", "stroke-width": 2.4 });
+  const o = proj([0, 0, 0]), oc = proj(off), tp = proj(sc3(V2, 1.3)), tc = proj(add3(off, w, 1.3));
+  el(svg, "line", { x1: o[0], y1: o[1], x2: tp[0], y2: tp[1], stroke: "#7D8696", "stroke-width": 3 });
+  el(svg, "line", { x1: oc[0], y1: oc[1], x2: tc[0], y2: tc[1], stroke: "#E07A1F", "stroke-width": 3.4 });
+  if (G.ang > 3) { let d = ""; for (let i = 0; i <= 24; i++) { const q = proj(sc3(w2of(G.ang * i / 24), 0.85)); d += (i ? " L" : "M") + q[0] + " " + q[1]; }
+    el(svg, "path", { d, fill: "none", stroke: "#22262E", "stroke-width": 1.8 });
+    const qm = proj(sc3(w2of(G.ang / 2), 1.05)); el(svg, "text", { x: qm[0] + 6, y: qm[1], "font-size": 19, fill: "#22262E", "font-style": "italic" }, "θ₂"); }
+  const mc = proj(off);
+  if (G.sh > 0.12) el(svg, "line", { x1: o[0], y1: o[1], x2: mc[0], y2: mc[1], stroke: "#1F3864", "stroke-width": 2.8, "stroke-dasharray": "6 4" });
+  el(svg, "circle", { cx: o[0], cy: o[1], r: 6.5, fill: "#fff", stroke: "#7D8696", "stroke-width": 2 });
+  el(svg, "circle", { cx: mc[0], cy: mc[1], r: 7, fill: "#fff", stroke: "#E07A1F", "stroke-width": 2.5 });
+  if (G.sh > 0.12) el(svg, "text", { x: (o[0] + mc[0]) / 2 + 10, y: (o[1] + mc[1]) / 2, "font-size": 17, fill: "#1F3864", "font-style": "italic" }, "d_μ");
+  miniChart("gChG", G.hist.map(h => h.a), TG, 70, "Orientation  d_G (degrees)", "°");
+  miniChart("gChM", G.hist.map(h => h.s), TM, 1.3, "Location  d_μ (mean shift)", "");
+  const fg = G.ang > TG, fm = G.sh > TM;
+  document.getElementById("g3dread").innerHTML =
+    `<b>d<sub>G</sub> = ‖θ‖<sub>2</sub> = ${G.ang.toFixed(1)}°</b> <span style="font-size:15px;color:${fg ? "#C0392B" : "#5A6170"}">${fg ? ">" : "≤"} τ<sub>G</sub> = ${TG}°</span><br>` +
+    `<b>d<sub>μ</sub> = ‖μ<sub>t</sub> − μ<sub>t−1</sub>‖<sub>2</sub> = ${G.sh.toFixed(2)}</b> <span style="font-size:15px;color:${fm ? "#C0392B" : "#5A6170"}">${fm ? ">" : "≤"} τ<sub>μ</sub> = ${TM}</span><br>` +
+    (fg || fm ? `<span class="alarm">DRIFT DETECTED</span> <span style="font-size:15px;color:#C0392B">by ${fg && fm ? "orientation + location" : fg ? "orientation" : "location"}</span>` : `<span class="note" style="font-size:15px">No drift: both signals below their thresholds</span>`);
+  requestAnimationFrame(frame3d);
+}
+function miniChart(id, v, tau, ymax, label, unit) {
+  const svg = document.getElementById(id); svg.innerHTML = "";
+  const X = i => 46 + i * (400 / 89), Y = y => 122 - Math.min(y, ymax) / ymax * 100;
+  el(svg, "line", { x1: 46, y1: 122, x2: 450, y2: 122, stroke: "#8E95A1" }); el(svg, "line", { x1: 46, y1: 20, x2: 46, y2: 122, stroke: "#8E95A1" });
+  el(svg, "text", { x: 50, y: 14, "font-size": 13, "font-weight": 700, fill: "#1F3864" }, label);
+  el(svg, "text", { x: 40, y: 126, "font-size": 10, fill: "#5A6170", "text-anchor": "end" }, "0");
+  el(svg, "text", { x: 40, y: 26, "font-size": 10, fill: "#5A6170", "text-anchor": "end" }, ymax + unit);
+  el(svg, "line", { x1: 46, y1: Y(tau), x2: 450, y2: Y(tau), stroke: "#C0392B", "stroke-width": 1.6, "stroke-dasharray": "5 4" });
+  let d = ""; v.forEach((y, i) => d += (i ? " L" : "M") + X(i) + " " + Y(y));
+  if (d) el(svg, "path", { d, fill: "none", stroke: "#E07A1F", "stroke-width": 2.6 });
+  const i = v.findIndex(y => y > tau); if (i >= 0) el(svg, "circle", { cx: X(i), cy: Y(v[i]), r: 5.5, fill: "#C0392B" });
+  el(svg, "text", { x: 450, y: 140, "font-size": 10, fill: "#5A6170", "text-anchor": "end" }, "time →");
+}
+function readout3d() {}
+let scAnimating = false;
+function onNewWindow() {
+  if (!S.prev) return;
+  scAnimating = true; const t0 = performance.now();
+  const tick = now => { const k = Math.min(1, (now - t0) / 900); drawScatter(k * k * (3 - 2 * k)); if (k < 1) requestAnimationFrame(tick); else scAnimating = false; };
+  requestAnimationFrame(tick);
+}
+document.getElementById("gRot").onclick = () => gStart("rot");
+document.getElementById("gShift").onclick = () => gStart("shift");
+document.getElementById("gReset").onclick = gReset;
+document.getElementById("gAng").oninput = e => { G.mode = null; G.ang = +e.target.value; syncSliders(); };
+document.getElementById("gSh").oninput = e => { G.mode = null; G.sh = +e.target.value; syncSliders(); };
+requestAnimationFrame(frame3d);
+
+let timer = null;
+function setPlay(on) {
+  clearInterval(timer); timer = null;
+  document.getElementById("play").textContent = on ? "❚❚ Pause" : "▶ Play";
+  if (on) timer = setInterval(step, 1400 / document.getElementById("speed").value);
+}
+document.getElementById("play").onclick = () => setPlay(!timer);
+document.getElementById("step").onclick = () => { setPlay(false); step(); };
+document.getElementById("speed").oninput = () => { if (timer) setPlay(true); };
+document.getElementById("reset").onclick = () => { setPlay(false); seed = 1; reset(); };
+document.querySelectorAll("button.reg").forEach(b => b.onclick = () => { S.regime = b.dataset.r; render(); });
+reset();
+</script>
+</body>
+</html>

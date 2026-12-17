@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concept drift example: high-rate vs low-rate port scans</title>
+<style>
+  :root { --navy:#1F3864; --ink:#22262E; --mut:#5A6170; --rule:#D9DEE7; --red:#C0392B; --blue:#378ADD; --green:#2E7D32; --orange:#E07A1F; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color:var(--ink); background:#fff; }
+  header { padding:18px 28px 6px; }
+  h1 { margin:0; font-size:27px; color:var(--navy); }
+  .sub { color:var(--mut); font-size:15px; margin-top:4px; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 28px 14px; border-bottom:1px solid var(--rule); }
+  button { font:inherit; font-size:14px; padding:8px 14px; border-radius:8px; border:1px solid #C9CED8; background:#fff; color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--navy); color:#fff; border-color:var(--navy); }
+  button.warn { background:var(--red); color:#fff; border-color:var(--red); }
+  .sep { width:1px; height:28px; background:var(--rule); margin:0 6px; }
+  .lbl { font-size:14px; color:var(--mut); }
+  main { display:grid; grid-template-columns: 1.05fr 1fr; gap:18px; padding:16px 28px 24px; }
+  .panel { border:1px solid var(--rule); border-radius:12px; padding:12px 14px; }
+  .ph { font-weight:700; color:var(--navy); font-size:17px; margin-bottom:6px; }
+  .story { font-size:17px; line-height:1.55; min-height:120px; }
+  .phase { display:inline-block; font-weight:700; color:#fff; padding:3px 10px; border-radius:6px; margin-bottom:6px; font-size:14px; }
+  .legend span { margin-right:16px; font-size:13px; }
+  .dot { display:inline-block; width:11px; height:11px; border-radius:50%; vertical-align:-1px; margin-right:5px; }
+  .kpi { display:flex; gap:30px; margin-top:10px; font-size:15px; }
+  .kpi b { font-size:26px; }
+  .toggle { display:flex; align-items:center; gap:6px; font-size:14px; color:var(--ink); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Concept drift in a network: attackers switch from a high-rate to a low-rate port scan</h1>
+  <div class="sub">Each point summarizes the traffic of one source host in one minute. The model learned that a port scan means “high connection rate”. Then the attackers lower their rate to evade it.</div>
+</header>
+
+<div class="controls">
+  <button class="primary" id="play">▶ Play</button>
+  <button id="stepB">Next window</button>
+  <div class="sep"></div>
+  <button class="warn" id="switch">Attackers switch to low-rate scan</button>
+  <label class="toggle"><input type="checkbox" id="adapt" checked> Drift detection + adaptation (GSDD-MoE)</label>
+  <div class="sep"></div>
+  <button id="reset">Reset</button>
+</div>
+
+<main>
+  <section class="panel">
+    <div class="ph">Feature space (last windows)</div>
+    <svg id="sc" viewBox="0 0 560 460" width="100%"></svg>
+    <div class="legend">
+      <span><i class="dot" style="background:#9AB8E0"></i>normal traffic</span>
+      <span><i class="dot" style="background:#C0392B"></i>scan detected</span>
+      <span><i class="dot" style="background:#fff;border:2.5px solid #C0392B;width:12px;height:12px"></i>scan missed</span>
+      <span><i class="dot" style="background:#F8D7D3;border-radius:2px"></i>region the model calls “attack”</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="ph">What is happening</div>
+    <div class="story" id="story"></div>
+    <div class="ph" style="margin-top:10px">Scans detected per window (recall)</div>
+    <svg id="ch" viewBox="0 0 520 210" width="100%"></svg>
+    <div class="kpi">
+      <div>Window <b id="kW">0</b></div>
+      <div>Scans detected <b id="kR" style="color:var(--green)">–</b></div>
+      <div>Model <b id="kM" style="color:var(--navy)">expert 1</b></div>
+    </div>
+  </section>
+</main>
+
+<script>
+let seed = 7;
+function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+function gauss() { let u = 0; while (!u) u = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rnd()); }
+const XMAX = 100, YMAX = 60;
+const NORMAL = { mx: 12, sx: 5, my: 5, sy: 2.2 };
+const FAST = { mx: 72, sx: 9, my: 44, sy: 6 };
+const SLOW = { mx: 9, sx: 3.5, my: 41, sy: 6 };
+const RATE_T = 40, PORT_T = 22;          // decision rules of expert 1 and expert 2
+let S;
+function reset() {
+  seed = 7;
+  S = { t: 0, mode: "fast", switchAt: null, detectAt: null, adaptAt: null, expert: 1, hist: [], pts: [], rec: [] };
+  render();
+}
+const isAttack = (p) => S.expert === 1 ? p.x > RATE_T : (p.x > RATE_T || p.y > PORT_T);
+function step() {
+  const w = [];
+  for (let i = 0; i < 40; i++) w.push({ x: clamp(NORMAL.mx + gauss() * NORMAL.sx, 1, XMAX), y: clamp(NORMAL.my + gauss() * NORMAL.sy, 0.5, YMAX), atk: false });
+  const A = S.mode === "fast" ? FAST : SLOW;
+  for (let i = 0; i < 7; i++) w.push({ x: clamp(A.mx + gauss() * A.sx, 1, XMAX), y: clamp(A.my + gauss() * A.sy, 0.5, YMAX), atk: true });
+  // drift detection: the input distribution changed (new cluster in the low-rate / many-ports area)
+  const adapt = document.getElementById("adapt").checked;
+  if (S.switchAt != null && S.detectAt == null && S.t >= S.switchAt + 2 && adapt) S.detectAt = S.t;
+  if (S.detectAt != null && S.adaptAt == null && S.t >= S.detectAt + 1 && adapt) { S.adaptAt = S.t; S.expert = 2; }
+  w.forEach(p => p.pred = isAttack(p));
+  const atk = w.filter(p => p.atk), rec = atk.filter(p => p.pred).length / atk.length;
+  const fp = w.filter(p => !p.atk && p.pred).length / 40;
+  S.rec.push({ rec, fp }); S.pts.push(w); if (S.pts.length > 4) S.pts.shift();
+  S.t++;
+  render();
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const NS = "http://www.w3.org/2000/svg";
+function el(svg, tag, at, text) { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; }
+
+function drawScatter() {
+  const svg = document.getElementById("sc"); svg.innerHTML = "";
+  const X = x => 60 + x / XMAX * 480, Y = y => 410 - y / YMAX * 380;
+  // attack region of the current model
+  el(svg, "rect", { x: X(RATE_T), y: Y(YMAX), width: X(XMAX) - X(RATE_T), height: Y(0) - Y(YMAX), fill: "#F8D7D3" });
+  if (S.expert === 2) el(svg, "rect", { x: X(0), y: Y(YMAX), width: X(RATE_T) - X(0), height: Y(PORT_T) - Y(YMAX), fill: "#F8D7D3" });
+  // boundaries
+  el(svg, "line", { x1: X(RATE_T), y1: Y(0), x2: X(RATE_T), y2: Y(YMAX), stroke: "#C0392B", "stroke-width": 2, "stroke-dasharray": "6 4" });
+  el(svg, "text", { x: X(RATE_T) + 6, y: Y(0) - 10, "font-size": 13, fill: "#C0392B" }, "expert 1: “high connection rate ⇒ scan”");
+  if (S.expert === 2) {
+    el(svg, "line", { x1: X(0), y1: Y(PORT_T), x2: X(RATE_T), y2: Y(PORT_T), stroke: "#2E7D32", "stroke-width": 2.4, "stroke-dasharray": "6 4" });
+    el(svg, "text", { x: X(1), y: Y(PORT_T) - 8, "font-size": 13, fill: "#2E7D32", "font-weight": 700 }, "expert 2 learns: “many ports probed ⇒ scan”");
+  }
+  // axes
+  el(svg, "line", { x1: X(0), y1: Y(0), x2: X(XMAX), y2: Y(0), stroke: "#8E95A1" }); el(svg, "line", { x1: X(0), y1: Y(0), x2: X(0), y2: Y(YMAX), stroke: "#8E95A1" });
+  el(svg, "text", { x: X(XMAX / 2), y: 448, "font-size": 14, fill: "#22262E", "text-anchor": "middle" }, "Connection rate (per minute) →");
+  el(svg, "text", { x: 18, y: Y(YMAX / 2), "font-size": 14, fill: "#22262E", "text-anchor": "middle", transform: `rotate(-90 18 ${Y(YMAX / 2)})` }, "Ports probed →");
+  [0, 25, 50, 75, 100].forEach(v => el(svg, "text", { x: X(v), y: Y(0) + 16, "font-size": 11, fill: "#5A6170", "text-anchor": "middle" }, v));
+  [0, 20, 40, 60].forEach(v => el(svg, "text", { x: X(0) - 8, y: Y(v) + 4, "font-size": 11, fill: "#5A6170", "text-anchor": "end" }, v));
+  // cluster labels
+  const two = (x, y, a, b, col) => { const t = el(svg, "text", { x, y, "font-size": 13, fill: col, "font-weight": 700 });
+    const s1 = document.createElementNS(NS, "tspan"); s1.setAttribute("x", x); s1.textContent = a; t.appendChild(s1);
+    const s2 = document.createElementNS(NS, "tspan"); s2.setAttribute("x", x); s2.setAttribute("dy", "1.2em"); s2.setAttribute("font-weight", "400"); s2.textContent = b; t.appendChild(s2); };
+  two(X(12), Y(15), "Normal traffic", "", "#3D6FB3");
+  if (S.mode === "fast" || S.pts.some(w => w.some(p => p.atk && p.x > RATE_T))) two(X(52), Y(57), "Port scan", "(high rate)", "#8E2A20");
+  if (S.mode === "slow") two(X(2), Y(57), "Port scan", "(low rate)", "#8E2A20");
+  // points (older windows fainter)
+  S.pts.forEach((w, k) => { const op = 0.25 + 0.75 * (k + 1) / S.pts.length;
+    w.forEach(p => {
+      const cx = X(p.x), cy = Y(p.y);
+      if (!p.atk) el(svg, "circle", { cx, cy, r: 3.6, fill: "#9AB8E0", "fill-opacity": op * 0.9 });
+      else if (p.pred) el(svg, "circle", { cx, cy, r: 5.5, fill: "#C0392B", "fill-opacity": op });
+      else el(svg, "circle", { cx, cy, r: 5.5, fill: "#fff", stroke: "#C0392B", "stroke-width": 2.5, "stroke-opacity": op });
+    }); });
+}
+
+function drawChart() {
+  const svg = document.getElementById("ch"); svg.innerHTML = "";
+  const N = Math.max(30, S.rec.length), X = i => 50 + i * (450 / (N - 1)), Y = v => 170 - v * 150;
+  el(svg, "line", { x1: 50, y1: 170, x2: 505, y2: 170, stroke: "#8E95A1" }); el(svg, "line", { x1: 50, y1: 20, x2: 50, y2: 170, stroke: "#8E95A1" });
+  [0, 0.5, 1].forEach(v => el(svg, "text", { x: 44, y: Y(v) + 4, "font-size": 11, fill: "#5A6170", "text-anchor": "end" }, (v * 100) + "%"));
+  el(svg, "text", { x: 505, y: 190, "font-size": 11, fill: "#5A6170", "text-anchor": "end" }, "windows (time) →");
+  const lastEv = Math.max(...[S.switchAt, S.detectAt, S.adaptAt].filter(v => v != null), -1);
+  const mark = (i, col, txt, dy) => { if (i == null) return; el(svg, "line", { x1: X(i), y1: 20, x2: X(i), y2: 170, stroke: col, "stroke-width": 1.6, "stroke-dasharray": "4 3" });
+    el(svg, "text", { x: X(lastEv) + 14, y: 70 + dy, "font-size": 12, fill: col, "font-weight": 700 }, "┆ " + txt); };
+  mark(S.switchAt, "#C0392B", "switch to low-rate scan", 0);
+  mark(S.detectAt, "#E07A1F", "drift detected", 16);
+  mark(S.adaptAt, "#2E7D32", "new expert", 32);
+  let d = ""; S.rec.forEach((r, i) => d += (i ? " L" : "M") + X(i) + " " + Y(r.rec));
+  if (d) el(svg, "path", { d, fill: "none", stroke: "#1F3864", "stroke-width": 3 });
+}
+
+function render() {
+  drawScatter(); drawChart();
+  const st = document.getElementById("story"); let html;
+  const adapt = document.getElementById("adapt").checked;
+  if (S.switchAt == null) html = `<span class="phase" style="background:#1F3864">1 · Before the drift</span><br>The attackers run a <b>high-rate port scan</b>: a host opens <b>many connections per minute</b> and probes <b>many ports</b>. The model learned the rule <b>“high connection rate ⇒ scan”</b> and catches almost every scan.`;
+  else if (S.expert === 1 && (!adapt || S.detectAt == null)) html = `<span class="phase" style="background:#C0392B">2 · Concept drift</span><br>The attackers switch to a <b>low-rate port scan</b>: they still probe <b>many ports</b>, but with a <b>low connection rate</b>, just like normal traffic. The scans fall in the region the model calls “normal”, so <b>most of them are missed</b>. Nothing in the model changed — the <b>concept</b> of what a scan looks like did.` + (!adapt ? `<br><span style="color:#5A6170;font-size:15px">Adaptation is OFF: the model never recovers.</span>` : "");
+  else if (S.expert === 1) html = `<span class="phase" style="background:#E07A1F">3 · Drift detected</span><br>GSDD sees that the traffic windows changed their structure (a new group of hosts with a low connection rate but many ports probed) and raises an alarm <b>without labels</b>.`;
+  else html = `<span class="phase" style="background:#2E7D32">4 · Adaptation</span><br>The gate finds no expert for this new regime and <b>creates expert 2</b>, which learns the new pattern <b>“many ports probed ⇒ scan”</b>. Recall recovers. If the high-rate scan comes back, expert 1 is reused.`;
+  st.innerHTML = html;
+  document.getElementById("kW").textContent = S.t;
+  const last = S.rec[S.rec.length - 1];
+  const kR = document.getElementById("kR"); kR.textContent = last ? Math.round(last.rec * 100) + "%" : "–"; kR.style.color = last && last.rec < 0.5 ? "#C0392B" : "#2E7D32";
+  document.getElementById("kM").textContent = "expert " + S.expert;
+  document.getElementById("switch").disabled = S.mode === "slow"; document.getElementById("switch").style.opacity = S.mode === "slow" ? 0.5 : 1;
+}
+
+let timer = null;
+function setPlay(on) { clearInterval(timer); timer = null; document.getElementById("play").textContent = on ? "❚❚ Pause" : "▶ Play"; if (on) timer = setInterval(() => { if (S.t >= 60) { setPlay(false); return; } step(); }, 700); }
+document.getElementById("play").onclick = () => setPlay(!timer);
+document.getElementById("stepB").onclick = () => { setPlay(false); step(); };
+document.getElementById("switch").onclick = () => { S.mode = "slow"; S.switchAt = S.t; render(); };
+document.getElementById("adapt").onchange = () => render();
+document.getElementById("reset").onclick = () => { setPlay(false); reset(); };
+reset();
+</script>
+</body>
+</html>

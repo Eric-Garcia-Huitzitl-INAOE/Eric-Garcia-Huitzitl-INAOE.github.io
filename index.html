@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eric García-Huitzitl · Concept drift in network traffic</title>
+<meta name="description" content="Eric García-Huitzitl, Ph.D. candidate at INAOE. Unsupervised concept drift detection, adaptation and characterization in network traffic through principal subspace geometry.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --navy:#1F3864; --navy2:#2A4A7F; --ink:#22262E; --mut:#5A6170; --rule:#E1E5EC; --bg:#F5F7FA; --accent:#E07A1F; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font-family:Inter, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color:var(--ink); line-height:1.65; background:#fff; }
+  a { color:var(--navy2); }
+  .wrap { max-width:1040px; margin:0 auto; padding:0 24px; }
+  nav { position:sticky; top:0; z-index:10; background:rgba(255,255,255,.94); backdrop-filter:saturate(1.4) blur(6px); border-bottom:1px solid var(--rule); }
+  nav .wrap { display:flex; align-items:center; justify-content:space-between; height:58px; }
+  nav .brand { font-weight:700; color:var(--navy); text-decoration:none; }
+  nav .links a { margin-left:22px; text-decoration:none; color:var(--mut); font-size:15px; font-weight:500; }
+  nav .links a:hover { color:var(--navy); }
+  header.hero { background:var(--navy); color:#fff; padding:64px 0 56px; border-bottom:5px solid var(--accent); }
+  .hero .grid { display:grid; grid-template-columns:120px 1fr; gap:32px; align-items:center; }
+  .avatar { width:120px; height:120px; border-radius:50%; background:#fff; color:var(--navy); display:flex; align-items:center; justify-content:center; font-size:44px; font-weight:800; overflow:hidden; }
+  .avatar img { width:100%; height:100%; object-fit:cover; }
+  .hero h1 { margin:0; font-size:40px; line-height:1.15; font-weight:800; letter-spacing:-.01em; }
+  .hero .role { font-size:19px; opacity:.92; margin-top:6px; }
+  .hero .tag { font-size:17px; opacity:.8; margin-top:12px; max-width:720px; }
+  .btns { margin-top:22px; display:flex; flex-wrap:wrap; gap:10px; }
+  .btn { display:inline-flex; align-items:center; gap:8px; padding:10px 18px; border-radius:8px; font-weight:600; font-size:15px; text-decoration:none; border:1px solid rgba(255,255,255,.4); color:#fff; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); }
+  .btn:hover { filter:brightness(1.08); }
+  section { padding:56px 0; border-bottom:1px solid var(--rule); }
+  section.alt { background:var(--bg); }
+  h2 { font-size:28px; color:var(--navy); margin:0 0 8px; letter-spacing:-.01em; }
+  .lead { color:var(--mut); font-size:17px; margin:0 0 26px; max-width:760px; }
+  .thesis { background:#fff; border:1px solid var(--rule); border-left:5px solid var(--accent); border-radius:0 12px 12px 0; padding:18px 22px; margin:22px 0 28px; }
+  .thesis small { color:var(--mut); text-transform:uppercase; letter-spacing:.06em; font-size:12px; font-weight:600; }
+  .thesis div { font-size:20px; font-weight:700; color:var(--navy); line-height:1.35; margin-top:4px; }
+  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+  .card { background:#fff; border:1px solid var(--rule); border-radius:12px; padding:20px; }
+  .card .k { display:inline-block; font-size:12px; font-weight:700; color:#fff; background:var(--navy); border-radius:6px; padding:2px 9px; margin-bottom:8px; }
+  .card h3 { margin:2px 0 6px; font-size:18px; color:var(--ink); }
+  .card p { margin:0; color:var(--mut); font-size:15px; }
+  .pubs { list-style:none; padding:0; margin:0; }
+  .pubs li { padding:16px 0; border-bottom:1px solid var(--rule); }
+  .pubs li:last-child { border-bottom:none; }
+  .pubs .t { font-weight:600; font-size:17px; }
+  .pubs .a { color:var(--mut); font-size:15px; }
+  .badge { display:inline-block; font-size:12px; font-weight:700; padding:2px 9px; border-radius:20px; margin-left:6px; vertical-align:2px; }
+  .b-pub { background:#E3F1E5; color:#2E7D32; } .b-rev { background:#FDF0E3; color:#B35F12; } .b-sub { background:#E6EEF9; color:#2A4A7F; }
+  .demos { display:grid; grid-template-columns:repeat(2,1fr); gap:22px; }
+  .demo { background:#fff; border:1px solid var(--rule); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .demo video, .demo img { width:100%; display:block; background:#000; }
+  .demo .body { padding:16px 18px 18px; flex:1; display:flex; flex-direction:column; }
+  .demo h3 { margin:0 0 6px; font-size:18px; }
+  .demo p { margin:0 0 14px; color:var(--mut); font-size:15px; flex:1; }
+  .demo .act { display:flex; gap:10px; flex-wrap:wrap; }
+  .demo .act a { font-size:14px; font-weight:600; text-decoration:none; padding:8px 14px; border-radius:8px; border:1px solid var(--rule); color:var(--navy); }
+  .demo .act a.go { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .poster { display:grid; grid-template-columns:300px 1fr; gap:28px; align-items:start; }
+  .poster img { width:100%; border:1px solid var(--rule); border-radius:8px; }
+  .contact { display:grid; grid-template-columns:repeat(2,1fr); gap:18px; }
+  .contact .card a { font-weight:600; }
+  footer { padding:28px 0 40px; color:var(--mut); font-size:14px; }
+  @media (max-width:820px) {
+    .hero .grid { grid-template-columns:1fr; } .steps, .demos, .contact { grid-template-columns:1fr; }
+    .poster { grid-template-columns:1fr; } nav .links { display:none; } .hero h1 { font-size:32px; }
+  }
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="#">E. García-Huitzitl</a>
+  <div class="links"><a href="#research">Research</a><a href="#publications">Publications</a><a href="#demos">Demos</a><a href="#poster">Poster</a><a href="#contact">Contact</a></div>
+</div></nav>
+
+<header class="hero"><div class="wrap grid">
+  <!-- To use a photo: put it at media/photo.jpg and replace "EG" with <img src="media/photo.jpg" alt="Eric García-Huitzitl"> -->
+  <div class="avatar">EG</div>
+  <div>
+    <h1>Eric García-Huitzitl</h1>
+    <div class="role">Ph.D. candidate in Computer Science · INAOE, Mexico</div>
+    <div class="tag">Unsupervised detection, adaptation and characterization of concept drift in network traffic through the geometry of principal subspaces.</div>
+    <div class="btns">
+      <a class="btn primary" href="mailto:gahueric@inaoep.mx">✉ gahueric@inaoep.mx</a>
+      <a class="btn" href="#demos">▶ Interactive demos</a>
+      <a class="btn" href="media/poster-gsdd-moe.pdf">⬇ Poster (PDF)</a>
+      <!-- Add your profiles when ready, for example:
+      <a class="btn" href="https://scholar.google.com/citations?user=XXXX">Google Scholar</a>
+      <a class="btn" href="https://orcid.org/0000-0000-0000-0000">ORCID</a>
+      <a class="btn" href="https://github.com/USERNAME">GitHub</a>
+      <a class="btn" href="https://www.linkedin.com/in/USERNAME">LinkedIn</a> -->
+    </div>
+  </div>
+</div></header>
+
+<section id="about"><div class="wrap">
+  <h2>About</h2>
+  <p class="lead" style="margin-bottom:0">Eric García-Huitzitl received the B.Eng. degree in Computer Science from the Benemérita Universidad Autónoma de Puebla (BUAP), Mexico, in 2018, and the M.Sc. degree in Computer Science from INAOE, Mexico, in 2023. He is currently a Ph.D. candidate at INAOE, where he develops unsupervised methods for concept drift in network traffic based on principal subspace geometry. His work includes Grassmannian drift detectors, adaptive mixture-of-experts models that reuse knowledge from recurring regimes and multi-stream methods that explain drift across hosts. His interests include machine learning, pattern recognition, data stream mining, cybersecurity and hardware acceleration.</p>
+</div></section>
+
+<section id="research" class="alt"><div class="wrap">
+  <h2>Research</h2>
+  <p class="lead">Network traffic changes over time, and intrusion detection models lose predictive performance when the data distribution drifts. Labels arrive late or never, so my work detects and handles this drift without labels, using the geometry of each traffic window.</p>
+  <div class="thesis"><small>Doctoral thesis</small><div>Principal subspace geometry for unsupervised concept drift detection, adaptation and characterization in network traffic</div></div>
+  <div class="steps">
+    <div class="card"><span class="k">Detection</span><h3>Principal structure of windows</h3><p>First detector based on comparing the principal components of consecutive traffic windows, combined with K-means and random forest.</p></div>
+    <div class="card"><span class="k">Adaptation</span><h3>GSDD and GSDD-MoE</h3><p>Drift as a rotation of the principal subspace on the Grassmann manifold plus a shift of the window mean. A geometric gate reuses experts of recurring regimes.</p></div>
+    <div class="card"><span class="k">Characterization</span><h3>MS-GSDD</h3><p>Multi-host drift detection that separates local, global and propagated drift and explains each alarm through the contribution of every feature.</p></div>
+  </div>
+</div></section>
+
+<section id="publications"><div class="wrap">
+  <h2>Publications</h2>
+  <ul class="pubs">
+    <li><div class="t">Grassmannian-guided adaptive mixture-of-experts for concept drift in non-stationary environments <span class="badge b-rev">Under review</span></div>
+      <div class="a">E. García-Huitzitl, L. Bustio-Martínez, R. Cumplido · <i>Knowledge-Based Systems</i>, 2026</div></li>
+    <li><div class="t">Unsupervised characterization of local, global and propagated concept drift across network data streams <span class="badge b-sub">Submitted</span></div>
+      <div class="a">E. García-Huitzitl, L. Bustio-Martínez, R. Cumplido · <i>Neurocomputing</i>, 2026</div></li>
+    <li><div class="t">Adaptive intrusion detection system: hybrid K-means and random forest approach with concept drift detection <span class="badge b-pub">Published</span></div>
+      <div class="a">E. García-Huitzitl, L. Bustio-Martínez, R. Cumplido · <i>Computación y Sistemas</i>, 29(1):29–42, 2025</div></li>
+  </ul>
+</div></section>
+
+<section id="demos" class="alt"><div class="wrap">
+  <h2>Interactive demos and videos</h2>
+  <p class="lead">The demos run in any browser, with no installation. They use small illustrative streams to show how the methods work, not the experimental results.</p>
+  <div class="demos">
+    <div class="demo">
+      <a href="demos/gsdd-moe-simulation.html"><img src="media/gsdd-moe-demo.jpg" alt="GSDD-MoE interactive demo"></a>
+      <div class="body"><h3>GSDD-MoE step by step</h3>
+        <p>Choose the regime that generates the stream and watch GSDD detect orientation and location drift, the Grassmann view of two windows, and the gate that reuses or creates experts.</p>
+        <div class="act"><a class="go" href="demos/gsdd-moe-simulation.html">Open demo</a><a href="demos/gsdd-moe-simulation.html" download>Download</a></div></div>
+    </div>
+    <div class="demo">
+      <a href="demos/port-scan-concept-drift.html"><img src="media/port-scan-demo.jpg" alt="Port scan concept drift demo"></a>
+      <div class="body"><h3>Example: a port scan that changes its rate</h3>
+        <p>A simple network example of concept drift. Switch the attack to a low-rate scan and compare the model with and without drift detection and adaptation.</p>
+        <div class="act"><a class="go" href="demos/port-scan-concept-drift.html">Open demo</a><a href="demos/port-scan-concept-drift.html" download>Download</a></div></div>
+    </div>
+    <div class="demo">
+      <video controls preload="metadata" poster="media/gsdd-orientation-location.jpg"><source src="media/gsdd-orientation-location.mp4" type="video/mp4"></video>
+      <div class="body"><h3>Orientation and location drift</h3><p>The two signals of GSDD side by side: the principal subspace rotates (orientation) or the window mean shifts (location).</p>
+        <div class="act"><a href="media/gsdd-orientation-location.mp4" download>Download MP4</a></div></div>
+    </div>
+    <div class="demo">
+      <video controls preload="metadata" poster="media/gsdd-moe-simulation.jpg"><source src="media/gsdd-moe-simulation.mp4" type="video/mp4"></video>
+      <div class="body"><h3>How GSDD-MoE works</h3><p>A stream with recurring regimes: drift detection, expert creation and expert reuse, and the adaptive weight of the shared expert.</p>
+        <div class="act"><a href="media/gsdd-moe-simulation.mp4" download>Download MP4</a></div></div>
+    </div>
+  </div>
+  <p class="lead" style="margin:26px 0 0;font-size:15px">Source code: available upon request. <!-- Replace with a link to the repository when it is public. --></p>
+</div></section>
+
+<section id="poster"><div class="wrap">
+  <h2>Poster</h2>
+  <div class="poster">
+    <a href="media/poster-gsdd-moe.pdf"><img src="media/poster-preview.jpg" alt="Poster preview"></a>
+    <div>
+      <p class="lead">Principal subspace geometry for unsupervised concept drift detection, adaptation and characterization in network traffic. A0 poster summarizing GSDD, the geometric gate and the experimental results on NSL-KDD, IoTID20, CIDDS-001 and a synthetic stream.</p>
+      <a href="media/poster-gsdd-moe.pdf" style="display:inline-block;font-size:15px;font-weight:600;text-decoration:none;padding:10px 18px;border-radius:8px;background:var(--navy);color:#fff">⬇ Download poster (PDF)</a>
+    </div>
+  </div>
+</div></section>
+
+<section id="contact" class="alt"><div class="wrap">
+  <h2>Contact</h2>
+  <p class="lead">For questions about the methods, the demos or the code, write to me.</p>
+  <div class="contact">
+    <div class="card"><span class="k">E-mail</span><h3><a href="mailto:gahueric@inaoep.mx">gahueric@inaoep.mx</a></h3><p>Eric García-Huitzitl</p></div>
+    <div class="card"><span class="k">Affiliation</span><h3>INAOE</h3><p>Instituto Nacional de Astrofísica, Óptica y Electrónica<br>Puebla, Mexico</p></div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  © 2026 Eric García-Huitzitl · Supported by the SECIHTI scholarship No. 986984
+</div></footer>
+</body>
+</html>
